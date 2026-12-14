@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Skip cleanly until the Cargo project exists.
+      - name: Detect Cargo project
+        id: cargo
+        run: |
+          if [ -f Cargo.toml ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Install Rust
+        if: steps.cargo.outputs.present == 'true'
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+
+      - name: Format
+        if: steps.cargo.outputs.present == 'true'
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        if: steps.cargo.outputs.present == 'true'
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        if: steps.cargo.outputs.present == 'true'
+        run: cargo test --all-targets
