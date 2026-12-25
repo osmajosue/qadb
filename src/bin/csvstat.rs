@@ -19,4 +19,9 @@ fn main() {
     for col_name in header.split(",") {
         println!("Column Name: {col_name}");
     }
+
+    for line in &lines[1..] {
+        let values: Vec<&str> = line.split(',').collect();
+        println!("Row: {:?}", values);
+    }
 }
