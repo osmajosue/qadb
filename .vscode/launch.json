@@ -1,0 +1,16 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug csvstat (sample.csv)",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["build", "--bin=csvstat"],
+        "filter": { "name": "csvstat", "kind": "bin" }
+      },
+      "args": ["sample.csv"],
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}
