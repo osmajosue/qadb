@@ -47,9 +47,10 @@ Adoption obstacles and answers:
 
 ## Polish priorities (top 3)
 1. **Harmful vs harmless ties, with suggested fixes.**
-   - Report only ties that change the output (tied rows differ in an output column). Suppress ties where the tied rows are identical in every output column.
+   - Report ties that can change the result: tied rows differ in a column that is in the output **or is used after the tie** by a filter, join, grouping, sort, window or limit. Example: a dedup picks one of two tied rows, then `WHERE status = 'active'` runs; `status` decides whether the row appears even if it is not in the output.
+   - Suppress a tie only when the tied rows are identical in all of those columns. If that can't be shown, report it as "possibly harmful".
    - Quantify impact: keys affected, % of output rows that could change, max difference in key columns (e.g. revenue).
-   - Suggest a unique tiebreaker found in the data (e.g. `ORDER BY updated_at DESC, order_id DESC`), rerun, and confirm the result is now deterministic.
+   - Suggest a unique tiebreaker found in the data (e.g. `ORDER BY updated_at DESC, order_id DESC`), rerun, and confirm the result is now deterministic. Label it "unique in this data" unless a declared key or unique constraint proves it; new data can break it.
 2. **Cross-engine divergence report (migrations):** flag where SQL Server and Snowflake semantics give different results on the same data.
    - Verified in SQL Server 2022 (`SQL_Latin1_General_CP1_CI_AS`): `'A' = 'A '` (trailing spaces ignored), `'abc' = 'ABC'` (case-insensitive), `COUNT(DISTINCT)` of `'A','A ','a'` = 1 (Snowflake: 3), datetime `...00.002` stored as `...00.003`.
    - Example finding: "under SQL Server rules these 3 keys are one; under Snowflake they are three; your dedup behaves differently after migration."
@@ -59,9 +60,9 @@ Adoption obstacles and answers:
 ## Roadmap
 Full scope realistically takes **9–12 months** at 15–20 h/week. Week numbers are targets, not promises.
 - 1–2: Rust through qadb: own CSV parser, `qadb import`, binary row format with CRC32, `qadb scan`. Store strings exactly as imported (never trim or case-fold): the divergence report needs `'A'` vs `'A '`
-- 3–4: Storage v0: append-only log, `fsync`, in-memory index, put/get/scan, crash tests. Decide key encoding and the comparison-semantics trait
+- 3–4: Storage v0: append-only log, `fsync`, in-memory index, put/get/scan, crash tests. Decide key encoding
 - 5–6: Branching v0: memtable → immutable sorted segments, per-branch manifests, O(1) fork, `qadb diff`
-- 7–8: SQL front end: own lexer, recursive-descent + Pratt parser, AST, catalog. Postgres dialect plus the Snowflake constructs bridge mode needs (e.g. QUALIFY). Sketch the operator determinism metadata before writing operators
+- 7–8: SQL front end: own lexer, recursive-descent + Pratt parser, AST, catalog. Postgres dialect plus the Snowflake constructs bridge mode needs (e.g. QUALIFY). Decide the comparison-semantics trait and sketch the operator determinism metadata before writing operators
 - 9–11: Binder, logical plan, Volcano executor (scan, filter, project, sort, limit, window, hash aggregate, joins), **with nondeterminism tracking in every operator** (tie groups, so harmful vs harmless can be decided)
 - ~12: **Bridge mode v0:** tie-sensitivity analysis → generated check SQL for Postgres and Snowflake, plus collation-collision checks. First users: my team
 - 13–16: **Deterministic mode** (canonical ties, seeded now/random, order-independent float sums), determinism report polish (impact, tiebreaker suggestion + rerun), diff on extracts → **first user-facing release (~weeks 15–17)**
@@ -76,9 +77,9 @@ Later possibilities: deterministic production workload replay for Postgres (capt
 ## Foundation decisions (make these deliberately; flag them when we reach them)
 - Key encoding (table, row, version → bytes), weeks 3–4: byte order must match scan order. Storage keys stay dialect-independent (plain byte order); row ids are stable, because tie evidence points back to source rows
 - Value format: typed fields AND flexible JSON-like values, format version in file header, weeks 2–4. Strings stored exactly as imported
-- **Comparison semantics per dialect**, weeks 3–4: a trait with `eq`, `cmp` and `hash` that always agree (case-insensitive hash joins and GROUP BY must hash `'abc'` and `'ABC'` alike). Applied in the executor (sort, group, join, distinct), not in storage. A dialect profile covers case, trailing spaces, accents, NULL ordering, and conversion rules (e.g. SQL Server `datetime` rounding to 1/300 s)
+- **Comparison semantics per dialect**, decided weeks 7–8, built weeks 9–11 (storage doesn't depend on it): a trait with `eq`, `cmp` and `hash` that always agree (case-insensitive hash joins and GROUP BY must hash `'abc'` and `'ABC'` alike). Applied in the executor (sort, group, join, distinct), not in storage. A dialect profile covers case, trailing spaces, accents, NULL ordering, and conversion rules (e.g. SQL Server `datetime` rounding to 1/300 s)
 - Versioned segment format (row now, columnar later), weeks 5–6
-- Operator interface carries determinism metadata, sketched weeks 7–8, built weeks 9–11. Operators record tie events (key values, refs to tied rows, which output columns differ, min/max of numeric columns, per-group distinct counts); harmful vs harmless is judged at the root against the final output columns. Exact counts, capped row samples. LIMIT matters only when a tie straddles the cut-off; float-sum order is harmful only beyond a tolerance
+- Operator interface carries determinism metadata, sketched weeks 7–8, built weeks 9–11. Operators record tie events (key values, refs to tied rows, which columns differ, min/max of numeric columns, per-group distinct counts); harmful vs harmless is judged at the root, using column lineage: the output columns plus every column used after the tie (filter, join, group, sort, window, limit). Exact counts, capped row samples. LIMIT matters only when a tie straddles the cut-off; float-sum order is harmful only beyond a tolerance
 - Secondary indexes behind a trait, weeks 9–11
 - Analysis (parser → planner → findings) as a library crate with no storage dependency, weeks 7–8, so the CLI, GitHub Action and any future service share it
 - Determinism: inject clock, randomness and I/O, from day one

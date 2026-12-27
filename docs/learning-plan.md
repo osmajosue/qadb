@@ -35,8 +35,9 @@ language (PyO3 bridges them).
 | Weeks 1–2 | [Rust book](https://doc.rust-lang.org/book/) ch. 1–10 (or Comprehensive Rust days 1–4; book ch. 4, 8, 9 for depth) + [Rustlings](https://github.com/rust-lang/rustlings) | csvstat exercise, then CSV import, row format, `qadb scan` |
 | Weeks 3–6 | Learn Rust With Entirely Too Many Linked Lists; **Mini-LSM week 1** (memtable, SSTs, merge iterators); CS:APP ch. 6 or CMU 15-213 memory lectures. Reference only: 100 Exercises to Learn Rust, Command Line Applications in Rust | Storage v0, branching v0 |
 | Weeks 7–11 | Crafting Interpreters ch. 4–8 + 17 (ch. 17 is in C: take the algorithm); CMU 15-445 (storage, indexes, execution); How Query Engines Work | SQL front end, executor with nondeterminism tracking |
-| Weeks 12–20 | Rest of Mini-LSM (compaction, WAL, MVCC); CMU 15-445 concurrency and recovery; Rust Atomics and Locks; OSTEP concurrency + persistence; read toydb alongside your executor | Bridge mode, local mode, production storage, MVCC, DST |
-| Month 6+ | Rust for Rustaceans; CS:APP labs (malloc, cache); DDIA (**replication and partitioning chapters required**); FoundationDB DST talk (Will Wilson, 2014) + TigerBeetle DST posts; MIT 6.5840 or PingCAP Talent Plan (Raft in Rust) | Optimizer, `qadb serve`, Python bindings, v0.1 |
+| Weeks 12–17 | Read toydb alongside your executor | Bridge mode v0, deterministic mode, determinism report polish, diff on extracts → first user-facing release |
+| After the first release | Rest of Mini-LSM (compaction, WAL, MVCC); CMU 15-445 concurrency and recovery; Rust Atomics and Locks; OSTEP concurrency + persistence | GitHub Action, cross-engine divergence report, production storage, MVCC, DST |
+| Later (month 6+) | Rust for Rustaceans; CS:APP labs (malloc, cache); DDIA (**replication and partitioning chapters required**); FoundationDB DST talk (Will Wilson, 2014) + TigerBeetle DST posts; MIT 6.5840 or PingCAP Talent Plan (Raft in Rust) | Optimizer, `qadb serve`, Python bindings, v0.1 |
 
 Note: the week numbers follow CLAUDE.md's roadmap, which is the source of truth. Mini-LSM is split so
 its first part lands before storage and branching (weeks 3–6), not after.
@@ -57,12 +58,12 @@ Goal: explain each in one sentence, with an example from work or qadb. Quizzed i
 
 | Concept | One-line definition | When / where |
 |---|---|---|
-| Write amplification | Bytes physically written per byte logically written | **Weeks 3–6**: log + segment flush already writes data twice; measure it. Deepens at weeks 13–16 (compaction), Mini-LSM, CMU 15-445 |
+| Write amplification | Bytes physically written per byte logically written | **Weeks 3–6**: log + segment flush already writes data twice; measure it. Deepens with production storage (compaction, after the first release), Mini-LSM, CMU 15-445 |
 | Idempotency | Doing it twice has the same effect as once | **Now**: re-running `qadb import` on the same CSV, or after a crash halfway; dlt merge/rerun at work. Weeks 3–4: WAL replay. DDIA stream processing |
 | Backpressure | A slow consumer makes the producer slow down instead of buffering forever | Now: ingestion batching. **Weeks 9–11**: the pull-based (Volcano) executor. Later: bounded channels |
-| Tail latency | The slowest requests (p99, p99.9) | Benchmarks: record per-operation latencies in a histogram (`hdrhistogram`); criterion compares averages. Weeks 13–16 (block cache), 21–24 (`qadb serve`). The Tail at Scale |
-| Thundering herd | Many waiters wake or retry at once and overwhelm a resource | OSTEP condition variables (broadcast vs signal); cache stampede; block cache misses (weeks 13–16). Fixes: jitter, request coalescing |
-| Head-of-line blocking | The first item in a queue blocks everything behind it | `qadb serve` (weeks 21–24); HTTP/2 over TCP vs QUIC |
+| Tail latency | The slowest requests (p99, p99.9) | Benchmarks: record per-operation latencies in a histogram (`hdrhistogram`); criterion compares averages. After the first release: block cache, then `qadb serve`. The Tail at Scale |
+| Thundering herd | Many waiters wake or retry at once and overwhelm a resource | OSTEP condition variables (broadcast vs signal); cache stampede; block cache misses (production storage, after the first release). Fixes: jitter, request coalescing |
+| Head-of-line blocking | The first item in a queue blocks everything behind it | `qadb serve` (after production storage); HTTP/2 over TCP vs QUIC |
 | Fan-out | One request becomes many downstream calls; cost and tail latency multiply | Month 6+: DDIA ch. 1 (timeline example), distributed query execution |
 | Hot partition | Skewed keys send most traffic to one partition | Work: Snowflake clustering skew. **Weeks 9–11**: key skew in hash join / hash aggregate. DDIA partitioning |
 | Consistent hashing | Keys and nodes on a ring, so adding or removing a node moves only ~1/N of keys | Month 6+: DDIA partitioning, Dynamo |
@@ -80,6 +81,6 @@ Goal: explain each in one sentence, with an example from work or qadb. Quizzed i
   generate small datasets, check properties (determinism, uniqueness, keys), shrink failures, and emit dbt
   unit tests. Prior work: EvoSQL, XData, SQLFpc. Validate first on 3–5 team models, check KumoSQL, ask in
   dbt Slack. Possible v0 in weeks 9–16.
-- **Weeks 13–16: tiered storage.** Immutable segments move between memory, local SSD and S3, fetched and
+- **With production storage (after the first release): tiered storage.** Immutable segments move between memory, local SSD and S3, fetched and
   cached on read. Benefits: large extracts on small machines, cheap long-lived snapshots for re-running old
   backfills. References: SlateDB, tsink, Rivven.
